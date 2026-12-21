@@ -37,33 +37,55 @@ export function referrerHost(referer, ownHost) {
   }
 }
 
-// Search engines and social networks under one readable name, so the report
-// says "Google" rather than listing google.de, google.com, google.at …
+// Search engines, social networks and AI assistants under one readable name,
+// so the report says "Google" rather than listing google.de, google.com,
+// google.at …, and each with the channel it belongs to.
+const KNOWN = [
+  [/(^|\.)google\./, 'Google', 'suche'],
+  [/(^|\.)bing\.com$/, 'Bing', 'suche'],
+  [/(^|\.)duckduckgo\.com$/, 'DuckDuckGo', 'suche'],
+  [/(^|\.)ecosia\.org$/, 'Ecosia', 'suche'],
+  [/(^|\.)qwant\.com$/, 'Qwant', 'suche'],
+  [/(^|\.)startpage\.com$/, 'Startpage', 'suche'],
+  [/(^|\.)yahoo\./, 'Yahoo', 'suche'],
+  [/(^|\.)(facebook\.com|fb\.me)$/, 'Facebook', 'sozial'],
+  [/(^|\.)instagram\.com$/, 'Instagram', 'sozial'],
+  [/(^|\.)(t\.co|twitter\.com|x\.com)$/, 'X', 'sozial'],
+  [/(^|\.)bsky\.app$/, 'Bluesky', 'sozial'],
+  [/(^|\.)linkedin\.com$|^lnkd\.in$/, 'LinkedIn', 'sozial'],
+  [/(^|\.)reddit\.com$/, 'Reddit', 'sozial'],
+  [/(^|\.)(mastodon|social)\./, 'Mastodon', 'sozial'],
+  [/(^|\.)threads\.net$/, 'Threads', 'sozial'],
+  [/(^|\.)youtube\.com$/, 'YouTube', 'sozial'],
+  [/(^|\.)chatgpt\.com$|(^|\.)openai\.com$/, 'ChatGPT', 'ki'],
+  [/(^|\.)perplexity\.ai$/, 'Perplexity', 'ki'],
+  [/(^|\.)claude\.ai$/, 'Claude', 'ki'],
+];
+
 export function sourceName(host) {
   const h = String(host || '');
-  const known = [
-    [/(^|\.)google\./, 'Google'],
-    [/(^|\.)bing\.com$/, 'Bing'],
-    [/(^|\.)duckduckgo\.com$/, 'DuckDuckGo'],
-    [/(^|\.)ecosia\.org$/, 'Ecosia'],
-    [/(^|\.)qwant\.com$/, 'Qwant'],
-    [/(^|\.)startpage\.com$/, 'Startpage'],
-    [/(^|\.)yahoo\./, 'Yahoo'],
-    [/(^|\.)(facebook\.com|fb\.me)$/, 'Facebook'],
-    [/(^|\.)instagram\.com$/, 'Instagram'],
-    [/(^|\.)(t\.co|twitter\.com|x\.com)$/, 'X'],
-    [/(^|\.)bsky\.app$/, 'Bluesky'],
-    [/(^|\.)linkedin\.com$|^lnkd\.in$/, 'LinkedIn'],
-    [/(^|\.)reddit\.com$/, 'Reddit'],
-    [/(^|\.)(mastodon|social)\./, 'Mastodon'],
-    [/(^|\.)threads\.net$/, 'Threads'],
-    [/(^|\.)youtube\.com$/, 'YouTube'],
-    [/(^|\.)chatgpt\.com$|(^|\.)openai\.com$/, 'ChatGPT'],
-    [/(^|\.)perplexity\.ai$/, 'Perplexity'],
-    [/(^|\.)claude\.ai$/, 'Claude'],
-  ];
-  for (const [re, name] of known) if (re.test(h)) return name;
-  return h;
+  const known = KNOWN.find(([re]) => re.test(h));
+  return known ? known[1] : h;
+}
+
+// How people find the site, in groups an operator can do something about. A
+// visit belongs to the first link it came by; one without any is "direkt".
+export const CHANNELS = [
+  ['direkt', 'Direkt', 'direkt', 'Adresse eingetippt, Lesezeichen, oder ein Link aus WhatsApp, Signal, Telegram oder einem E-Mail-Programm – die sagen nicht, woher jemand kommt.'],
+  ['suche', 'Suchmaschinen', 'über Suchmaschinen', 'Google, Bing, DuckDuckGo, Ecosia …'],
+  ['sozial', 'Soziale Netzwerke', 'über soziale Netzwerke', 'Bluesky, Mastodon, X, Facebook, Reddit …'],
+  ['newsletter', 'Newsletter', 'über den Newsletter', 'Links aus der E-Mail am Sonntag.'],
+  ['ki', 'KI-Assistenten', 'über KI-Assistenten', 'ChatGPT, Perplexity, Claude.'],
+  ['andere', 'Andere Websites', 'über andere Websites', 'Links von anderen Seiten und Links mit eigenem Kürzel (?utm_source=…).'],
+].map(([key, label, phrase, note]) => ({ key, label, phrase, note }));
+
+export function channelOf({ referrer, source }) {
+  if (source === 'newsletter') return 'newsletter';
+  if (referrer) {
+    const known = KNOWN.find(([re]) => re.test(referrer));
+    return known ? known[2] : 'andere';
+  }
+  return source ? 'andere' : 'direkt';
 }
 
 export function shouldCount({ method, path, status, ua, user }) {
@@ -103,10 +125,14 @@ export function createTracker(db, { now = () => new Date() } = {}) {
   };
 }
 
-// Everything the statistics page shows, for the last `days` days.
+const dayPlus = (ymd, n) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+// Everything the statistics page shows, for the last `days` days, with the
+// same number of days before them to compare with.
 export async function trafficReport(db, { days = 30, today = berlinDate(new Date()) } = {}) {
-  const from = new Date(Date.parse(`${today}T00:00:00Z`) - (days - 1) * 86400000).toISOString().slice(0, 10);
+  const from = dayPlus(today, -(days - 1));
   const range = [from, today];
+  const before = [dayPlus(from, -days), dayPlus(from, -1)];
   const { rows: daily } = await db.query(
     `select day::text as day, count(*)::int as views, count(distinct visitor)::int as visitors
        from page_views where day between $1 and $2 group by day order by day`,
@@ -115,7 +141,7 @@ export async function trafficReport(db, { days = 30, today = berlinDate(new Date
   const byDay = new Map(daily.map((r) => [r.day, r]));
   const series = [];
   for (let i = 0; i < days; i++) {
-    const day = new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10);
+    const day = dayPlus(from, i);
     series.push(byDay.get(day) || { day, views: 0, visitors: 0 });
   }
   const top = (col, where = 'true', limit = 15) =>
@@ -127,41 +153,83 @@ export async function trafficReport(db, { days = 30, today = berlinDate(new Date
         range,
       )
       .then((r) => r.rows);
-  const [pages, referrers, sources, devices] = await Promise.all([
+  // Each visit by the first link it came with, if any.
+  const arrivals = db
+    .query(
+      `with visits as (
+         select (array_agg(referrer order by id) filter (where referrer <> '' or source <> ''))[1] as referrer,
+                (array_agg(source order by id) filter (where referrer <> '' or source <> ''))[1] as source
+           from page_views where day between $1 and $2 group by day, visitor)
+       select coalesce(referrer, '') as referrer, coalesce(source, '') as source, count(*)::int as visits
+         from visits group by 1, 2`,
+      range,
+    )
+    .then((r) => r.rows);
+  const [pages, devices, came, previous, first, live, people] = await Promise.all([
     top('path'),
-    top('referrer', `referrer <> ''`, 40),
-    top('source', `source <> ''`),
     top('device'),
+    arrivals,
+    db.one(
+      `select count(distinct (day, visitor))::int as visits, count(*)::int as views from page_views where day between $1 and $2`,
+      before,
+    ),
+    db.one('select min(day)::text as day from page_views'),
+    db.one(`select count(distinct visitor)::int as n from page_views where created_at > now() - interval '30 minutes'`),
+    // What the visits lead to: accounts and confirmed newsletter subscriptions.
+    db.one(
+      `select (select count(*)::int from users where created_at >= $1::date and not is_admin) as accounts,
+              (select count(*)::int from users where newsletter and email_verified_at >= $1::date) as subscribed,
+              (select count(*)::int from users where newsletter and email_verified_at is not null) as subscribers,
+              (select count(*)::int from users where newsletter and email_verified_at is null) as waiting`,
+      [from],
+    ),
   ]);
-  // Referrers merged by source name (all Googles are Google).
-  const merged = new Map();
-  for (const r of referrers) {
-    const name = sourceName(r.key);
-    const m = merged.get(name) || { key: name, views: 0, visitors: 0 };
-    m.views += r.views;
-    m.visitors += r.visitors;
-    merged.set(name, m);
+
+  const channels = CHANNELS.map((c) => ({ ...c, visits: 0 }));
+  const detail = new Map();
+  for (const r of came) {
+    const channel = channelOf(r);
+    channels.find((c) => c.key === channel).visits += r.visits;
+    if (channel === 'direkt') continue;
+    const name = r.referrer ? sourceName(r.referrer) : channel === 'newsletter' ? 'Newsletter' : r.source;
+    const d = detail.get(name) || { key: name, channel: CHANNELS.find((c) => c.key === channel).label, visits: 0 };
+    d.visits += r.visits;
+    detail.set(name, d);
   }
-  const live = await db.one(
-    `select count(distinct visitor)::int as n from page_views where created_at > now() - interval '30 minutes'`,
-  );
+
+  // Articles by their title rather than their address.
+  const slugOf = (p) => (/^\/artikel\/([^/]+)/.exec(p) || [])[1];
+  const slugs = [...new Set(pages.map((p) => slugOf(p.key)).filter(Boolean))];
+  const { rows: articles } = slugs.length
+    ? await db.query('select slug, title, sitting_date from articles where slug = any($1::text[])', [slugs])
+    : { rows: [] };
+  const article = new Map(articles.map((a) => [a.slug, a]));
+
   const sum = (k) => series.reduce((n, r) => n + r[k], 0);
   const last = (n, k) => series.slice(-n).reduce((s, r) => s + r[k], 0);
+  const visits = sum('visitors');
   return {
     from,
     today,
+    days,
     series,
     totals: {
-      visits: sum('visitors'),
+      visits,
       views: sum('views'),
       today: series[series.length - 1],
       week: { visits: last(7, 'visitors'), views: last(7, 'views') },
       live: live ? live.n : 0,
+      // Only a period the counting fully covers is worth comparing with.
+      before: first && first.day && first.day <= before[0] ? previous : null,
     },
-    pages,
-    referrers: [...merged.values()].sort((a, b) => b.visitors - a.visitors).slice(0, 15),
-    sources,
+    channels: channels.sort((a, b) => b.visits - a.visits),
+    sources: [...detail.values()].sort((a, b) => b.visits - a.visits).slice(0, 15),
+    pages: pages.map((p) => {
+      const a = article.get(slugOf(p.key));
+      return { ...p, title: a ? a.title : '', sittingDate: a ? a.sitting_date : '', decision: !!a && p.key.includes('/beschluss/') };
+    }),
     devices,
+    people,
   };
 }
 

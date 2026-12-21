@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
+import { trafficReport } from '../src/analytics.js';
 import { generateArticle } from '../src/articles.js';
 import { syncDecisions } from '../src/dip.js';
+import { escapeHtml } from '../src/html.js';
+import { addDays, berlinDate } from '../src/text.js';
 import { browser, fakeClaude, fakeDip, fakeMailer, makeConfig, makeDb, samplePositions, startApp } from './helpers.js';
 
 const linkFrom = (letter, path) => {
@@ -337,6 +340,15 @@ describe('the website', () => {
     assert.equal((await admin.post('/admin/newsletter', {})).status, 303);
     await app.handler.idle();
 
+    // someone who ordered the letter while mail was not set up
+    await ctx.db.query(`insert into users (email, display_name, password_hash, newsletter, unsubscribe_token) values ('frueh@example.de', 'Früh', 'x', true, 'frueh')`);
+    assert.match((await admin.get('/admin')).text, /Bestätigungslink an eine Person senden/);
+    const before = ctx.mailer.sent.length;
+    assert.equal((await admin.post('/admin/bestaetigungen', {})).status, 303);
+    await app.handler.idle();
+    assert.deepEqual(ctx.mailer.sent.slice(before).map((m) => m.to), ['frueh@example.de']);
+    assert.doesNotMatch((await admin.get('/admin')).text, /Bestätigungslink an/, 'not twice in a week');
+
     assert.equal((await admin.post('/admin/artikel', { date: 'gestern' })).status, 400);
 
     const article = await ctx.db.one(`select id from articles where slug = '2026-09-24'`);
@@ -421,8 +433,15 @@ describe('the website', () => {
     await admin.post('/anmelden', { email: 'admin@example.de', password: 'sehr-geheim-6' });
     const page = await admin.get('/admin/statistik');
     assert.equal(page.status, 200);
-    assert.match(page.text, /Google/);
-    assert.match(page.text, /newsletter/);
+    // one visit, by its first link: Google, not the newsletter it later followed
+    assert.match(page.text, /1 Besuch in den letzten 30 Tagen\./);
+    assert.match(page.text, /noch kein Vergleich mit den 30 Tagen davor/);
+    assert.match(page.text, /Davon kamen 100 % über Suchmaschinen\./);
+    assert.match(page.text, /<td>Google<\/td><td class="meta">Suchmaschinen<\/td>/);
+    assert.match(page.text, /Wie Leute herfinden/);
+    assert.match(page.text, /<a href="\/mitmachen">Mitmachen<\/a>/, 'pages by name');
+    assert.match(page.text, /<svg class="meter" width="100%"/);
+    assert.doesNotMatch(page.text, / style="/, 'the CSP allows no inline styles');
     // every day's numbers: on the bar (for hover, tap and keys) and in the table
     assert.match(page.text, /data-visits="1 Besuch" data-views="2 Aufrufe"/);
     assert.match(page.text, /Alle Tage als Tabelle/);
@@ -431,5 +450,41 @@ describe('the website', () => {
     await app.handler.idle();
     assert.equal((await ctx.db.one('select count(*)::int as n from page_views')).n, 2, 'admins are not counted');
     assert.equal((await reader.get('/admin/statistik')).status, 303);
+  });
+
+  test('the statistics compare with the period before, name articles and channels', async () => {
+    await generateArticleOnce();
+    await ctx.db.query('delete from page_views');
+    const day = (n) => addDays(berlinDate(), -n);
+    const view = (d, visitor, path, referrer = '', source = '') =>
+      ctx.db.query('insert into page_views (day, path, referrer, source, device, visitor) values ($1, $2, $3, $4, $5, $6)', [d, path, referrer, source, 'Mobil', visitor]);
+    // the 30 days before: two visits
+    await view(day(40), 'a', '/');
+    await view(day(59), 'b', '/');
+    // the last 30 days: four visits, one each by every way in
+    await view(day(1), 'c', '/');
+    await view(day(1), 'c', '/archiv');
+    await view(day(2), 'd', '/artikel/2026-09-24', 'bsky.app');
+    await view(day(3), 'e', '/artikel/2026-09-24/beschluss/1', '', 'newsletter');
+    await view(day(3), 'f', '/vorschau', 'example.org');
+    const report = await trafficReport(ctx.db, { days: 30 });
+    assert.deepEqual(report.totals.before, { visits: 2, views: 2 });
+    assert.deepEqual(
+      report.channels.filter((c) => c.visits).map((c) => [c.key, c.visits]).sort(),
+      [['andere', 1], ['direkt', 1], ['newsletter', 1], ['sozial', 1]],
+    );
+    assert.deepEqual(report.sources.map((s) => s.key).sort(), ['Bluesky', 'Newsletter', 'example.org']);
+
+    const admin = browser(app.base);
+    await admin.post('/anmelden', { email: 'admin@example.de', password: 'sehr-geheim-6' });
+    const page = (await admin.get('/admin/statistik')).text;
+    assert.match(page, /4 Besuche in den letzten 30 Tagen, 100 % mehr als in den 30 Tagen davor \(2\)\./);
+    assert.match(page, /\+100 % zu den 30 Tagen davor/);
+    const title = (await ctx.db.one(`select title from articles where slug = '2026-09-24'`)).title;
+    assert.ok(page.includes(`>${escapeHtml(title)}</a><span class="meta stat-sub">Artikel vom 24. September 2026`), 'an article by its title');
+    assert.match(page, /ein einzelner Beschluss aus dem Artikel vom 24\. September 2026/);
+    assert.match(page, /Am meisten gelesen: „/);
+    // a period the counting does not reach back to is not compared with
+    assert.equal((await trafficReport(ctx.db, { days: 90 })).totals.before, null);
   });
 });

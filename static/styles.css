@@ -577,7 +577,25 @@ th { color: var(--ink-3); font-weight: 600; }
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0; }
 .stat-tile { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); padding: 16px 18px; display: flex; flex-direction: column; }
 .stat-value { font: 600 1.9rem/1.1 var(--display); }
-.stat-label { color: var(--ink-3); font-size: 0.85rem; }
+.stat-label { color: var(--ink-2); font-size: 0.9rem; font-weight: 600; }
+.stat-sub { color: var(--ink-3); font-size: 0.82rem; line-height: 1.35; margin-top: 4px; }
+.stats-summary { font-size: 1.1rem; line-height: 1.55; max-width: 46rem; margin: 18px 0 0; }
+.stats-summary p { margin: 0 0 4px; }
+/* how people find the site: one row per channel, name, bar, figure */
+.meters { list-style: none; margin: 14px 0 6px; padding: 0; }
+.meters li { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 7.5rem; gap: 6px 18px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.meter-name { font-weight: 600; }
+.meter-name .stat-sub { display: block; font-weight: 400; margin-top: 2px; }
+.meter { display: block; }
+.meter-track { fill: var(--stone-1); }
+.meter-fill { fill: var(--ink-2); }
+.meter-figure { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter-figure .meta { display: block; font-size: 0.8rem; }
+@media (max-width: 640px) {
+  .meters li { grid-template-columns: minmax(0, 1fr) auto; }
+  .meter { grid-column: 1 / -1; grid-row: 2; }
+}
+.stats-pages .stat-sub { display: block; }
 /* the band above the bars holds the day's numbers (static/stats.js), so they never cover a bar */
 .bars-chart { position: relative; margin-top: 12px; }
 .bars-chart.js { padding-top: 3.6rem; }
@@ -595,8 +613,6 @@ th { color: var(--ink-3); font-weight: 600; }
 .bars g:hover .bar-hit, .bars g.active .bar-hit { fill: var(--stone-1); }
 .bars-axis { display: flex; justify-content: space-between; margin: 6px 0 0; }
 .bars-table summary { cursor: pointer; font-weight: 600; color: var(--ink-2); margin-top: 14px; }
-.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 28px; }
-.stats-table td:first-child { word-break: break-all; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* --- landing: a scroll through the plenary hall (static/landing.js) --- */

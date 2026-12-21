@@ -8,6 +8,7 @@ When a change removes a feature or replaces an approach, add an entry in the sam
 
 | Buried | What | Lived | Why, in one line |
 |---|---|---|---|
+| 2026-12-21 | [Statistics as five counts and four lists](#statistics-as-five-counts-and-four-lists) | 86 days | numbers without a comparison, and no way to see how people find the site |
 | 2026-10-19 | [A letter after every sitting day](#a-letter-after-every-sitting-day) | 24 days | one letter per sitting week, on Sundays, instead |
 | 2026-10-18 | [Landing page: a camera that jumped](#landing-page-a-camera-that-jumped) | 22 days | cards hid seats, and the hall showed no debate |
 | 2026-10-17 | [Comparing decisions with the election programmes](#comparing-decisions-with-the-election-programmes) | 22 days | coalitions and compromises make programmes a poor yardstick |
@@ -25,6 +26,15 @@ When a change removes a feature or replaces an approach, add an entry in the sam
 | 2026-09-25 | [The static prototype](#the-static-prototype) | 3 hours | sample data, and a score that said nothing |
 
 ---
+
+### Statistics as five counts and four lists
+
+*2026-09-26 (`d28a6b4`) – 2026-12-21 ("Statistics that answer questions") · 86 days*
+
+- **What it was.** `/admin/statistik` opened with five tiles (here now, visits today, 7 days, the period, page views), then the bars per day, then four ranked tables side by side: pages by their address (`/artikel/2026-10-16`), referrers, `utm_source` campaigns and devices, each with visits and views. What a "visit" meant was in the small print at the bottom.
+- **Why it went.** The operator found it hard to read. Five similar numbers said nothing about whether the site was growing; the referrer table left out the direct visits, usually most of them, so it showed no proportions and could not answer how people find the site; the newsletter appeared once as a referrer-less campaign, once not at all; and pages were addresses, not articles.
+- **What took its place.** A few sentences at the top (visits against the same number of days before, the main ways in, the most read article, new accounts and subscriptions), four tiles (visits with their change, pages per visit, share from search engines, new newsletter subscriptions), the bars as before, then *Wie Leute herfinden*: every visit counted once under the first link it came by, as direct, search engines, social networks, newsletter, AI assistants or other websites, with its share, and the individual sources below. *Was gelesen wird* names articles by their title; *Wer bleibt* counts accounts and subscriptions, confirmed or not. A period the counting does not reach back to is not compared with.
+- **Left behind.** Nothing; the table `page_views` is read as before.
 
 ### A letter after every sitting day
 

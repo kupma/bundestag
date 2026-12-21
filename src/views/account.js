@@ -129,12 +129,18 @@ export function unsubscribePage(view, { token, done, email }) {
   return layout(view, { title: 'Newsletter abbestellen', body, noindex: true });
 }
 
-export function verifyMail(config, user, token) {
+// `late`: for people who ticked the newsletter box while the site could not
+// send mail yet, so the letter says why it comes now, and the link lasts a week.
+export function verifyMail(config, user, token, { late = false } = {}) {
   const url = `${config.baseUrl}/konto/bestaetigen?token=${encodeURIComponent(token)}`;
+  const why = late
+    ? `du hast bei ${config.siteName} ein Konto angelegt und den Newsletter bestellt. Damals konnten wir noch keine E-Mails verschicken, darum kommt die Bitte um Bestätigung erst jetzt. Der Newsletter kommt sonntags, wenn der Bundestag in der Woche getagt hat, und nur, wenn du deine Adresse bestätigst:`
+    : `bitte bestätige deine E-Mail-Adresse für ${config.siteName}:`;
+  const valid = late ? 'Der Link ist eine Woche gültig. Wenn du den Newsletter nicht mehr möchtest, ignoriere diese E-Mail einfach; dann kommt keiner.' : 'Der Link ist 48 Stunden gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.';
   return {
     subject: `Bitte bestätige deine E-Mail-Adresse – ${config.siteName}`,
-    text: `Hallo ${user.display_name},\n\nbitte bestätige deine E-Mail-Adresse für ${config.siteName}:\n${url}\n\nDer Link ist 48 Stunden gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`,
-    html: `<p>Hallo ${escape(user.display_name)},</p><p>bitte bestätige deine E-Mail-Adresse für ${escape(config.siteName)}:</p><p><a href="${escape(url)}">E-Mail-Adresse bestätigen</a></p><p>Der Link ist 48 Stunden gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.</p>`,
+    text: `Hallo ${user.display_name},\n\n${why}\n${url}\n\n${valid}`,
+    html: `<p>Hallo ${escape(user.display_name)},</p><p>${escape(why)}</p><p><a href="${escape(url)}">E-Mail-Adresse bestätigen</a></p><p>${escape(valid)}</p>`,
   };
 }
 

@@ -32,7 +32,7 @@ import {
 } from './auth.js';
 import { syncDecisions } from './dip.js';
 import { runJob, recentJobs } from './jobs.js';
-import { lastSunday, letterDue, mailWeek, weekOf } from './newsletter.js';
+import { confirmWaiting, lastSunday, letterDue, mailWeek, waitingSubscribers, weekOf } from './newsletter.js';
 import { createLimiter } from './ratelimit.js';
 import { tick } from './scheduler.js';
 import { manifest, newsSitemapXml, robotsTxt, sitemapXml } from './seo.js';
@@ -88,6 +88,7 @@ const NOTICES = {
   import: 'Der Import läuft im Hintergrund. Seite in einer Minute neu laden.',
   geloescht: 'Gelöscht.',
   versand: 'Der Versand läuft im Hintergrund.',
+  bestaetigungen: 'Die Bestätigungslinks werden im Hintergrund verschickt. Das Ergebnis erscheint im Protokoll.',
   status: 'Geändert.',
 };
 
@@ -531,6 +532,7 @@ export function createApp(ctx, { limits: limitOverrides = {} } = {}) {
     const counts = await db.one(`select
         (select count(*)::int from users) as users,
         (select count(*)::int from users where newsletter and email_verified_at is not null) as subscribers,
+        (select count(*)::int from users where newsletter and email_verified_at is null) as waiting,
         (select count(*)::int from articles) as articles,
         (select count(*)::int from comments) as comments,
         (select count(*)::int from drucksache_summaries where summary <> '') as summaries,
@@ -566,6 +568,7 @@ export function createApp(ctx, { limits: limitOverrides = {} } = {}) {
         comments,
         jobs: await recentJobs(db, 30),
         letter: { ...weekOf(lastSunday(today)), due: await letterDue(db, lastSunday(today)), hour: config.newsletterHour },
+        toConfirm: await waitingSubscribers(db),
         suggestedDate: days.find((d) => !d.slug)?.sitting_date || addDays(today, -1),
       }),
     );
@@ -617,6 +620,14 @@ export function createApp(ctx, { limits: limitOverrides = {} } = {}) {
     const sunday = lastSunday(berlinDate());
     background('newsletter', () => runJob(db, 'newsletter', (log) => mailWeek(ctx, sunday, { log })));
     c.redirect('/admin?ok=versand');
+  });
+
+  // The confirmation link for everyone who ordered the newsletter while the
+  // site could not send mail yet.
+  route('POST', '/admin/bestaetigungen', async (c) => {
+    if (!requireAdmin(c)) return;
+    background('bestaetigungen', () => runJob(db, 'bestaetigungen', (log) => confirmWaiting(ctx, { log })));
+    c.redirect('/admin?ok=bestaetigungen');
   });
 
   // --- the request loop ---------------------------------------------------------------
