@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { ARTICLE_VERSION, checkVotes, generateArticle, outdatedArticles, pendingDates } from '../src/articles.js';
 import { syncDecisions } from '../src/dip.js';
-import { formatRangeDe, lastSunday, letterDue, mailWeek, weekOf } from '../src/newsletter.js';
+import { confirmWaiting, formatRangeDe, lastSunday, letterDue, mailWeek, waitingSubscribers, weekOf } from '../src/newsletter.js';
 import { tick } from '../src/scheduler.js';
 import { fakeClaude, fakeDip, fakeMailer, makeConfig, makeDb, samplePositions } from './helpers.js';
 
@@ -179,6 +179,28 @@ test('the weekly letter goes to confirmed subscribers only, and only once', asyn
   assert.equal(ctx.mailer.sent.length, 1);
   assert.ok((await ctx.db.one('select mailed_at from articles where id = $1', [articleId])).mailed_at);
   assert.equal(await letterDue(ctx.db, '2026-09-27'), false);
+  await ctx.db.close();
+});
+
+test('who ordered the letter before mail worked gets the confirmation link once, with a word on why', async () => {
+  const ctx = await setup();
+  await subscribe(ctx, 'yes@example.de');
+  await subscribe(ctx, 'waiting@example.de', true, false);
+  await subscribe(ctx, 'no@example.de', false, false);
+  assert.equal(await waitingSubscribers(ctx.db), 1);
+
+  const off = { ...ctx, mailer: { configured: false } };
+  assert.equal((await confirmWaiting(off, { pauseMs: 0 })).skipped, true);
+
+  assert.deepEqual(await confirmWaiting(ctx, { pauseMs: 0 }), { sent: 1, failed: 0 });
+  const [mail] = ctx.mailer.sent;
+  assert.equal(mail.to, 'waiting@example.de');
+  assert.match(mail.text, /Damals konnten wir noch keine E-Mails verschicken/);
+  assert.match(mail.text, /\/konto\/bestaetigen\?token=/);
+  assert.match(mail.text, /eine Woche gültig/);
+  assert.equal(await waitingSubscribers(ctx.db), 0, 'a link went out this week');
+  assert.equal((await confirmWaiting(ctx, { pauseMs: 0 })).sent, 0);
+  assert.equal(ctx.mailer.sent.length, 1);
   await ctx.db.close();
 });
 

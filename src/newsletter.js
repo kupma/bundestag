@@ -4,9 +4,11 @@
 // confirmed subscribers only (double opt-in: ticking the box at registration
 // is not enough, the address has to be confirmed from the inbox first).
 
+import { issueUserToken } from './auth.js';
 import { escapeHtml } from './html.js';
 import { isExternal, LEVELS, RESOURCES, shownActions } from './resources.js';
 import { addDays, formatDateDe } from './text.js';
+import { verifyMail } from './views/account.js';
 
 const RESULT = { angenommen: 'angenommen', abgelehnt: 'abgelehnt', erledigt: 'für erledigt erklärt', sonstiges: 'beschlossen' };
 
@@ -204,4 +206,39 @@ export async function mailWeek({ db, mailer, config }, sunday, { log = () => {},
   await db.query('update articles set mailed_at = now() where id = any($1::int[]) and mailed_at is null', [articles.map((a) => a.id)]);
   log(`Woche vom ${formatRangeDe(from, to)}, ${articles.length} Sitzungstag${articles.length === 1 ? '' : 'e'}: ${sent} E-Mails versandt${failed ? `, ${failed} fehlgeschlagen` : ''}`);
   return { week: to, days: articles.length, sent, failed };
+}
+
+// --- waiting subscribers ----------------------------------------------------------
+// Whoever ordered the newsletter while the site could not send mail has an
+// address nobody ever confirmed, and so gets no letter. This sends each of them
+// the confirmation link once, with a word on why it comes late; someone sent a
+// link in the last week is left alone.
+
+const WAITING = `from users u where u.newsletter and u.email_verified_at is null
+  and not exists (select 1 from user_tokens t where t.user_id = u.id and t.purpose = 'verify' and t.created_at > now() - interval '7 days')`;
+
+export async function waitingSubscribers(db) {
+  return (await db.one(`select count(*)::int as n ${WAITING}`)).n;
+}
+
+export async function confirmWaiting({ db, mailer, config }, { log = () => {}, pauseMs = 550 } = {}) {
+  if (!mailer.configured) {
+    log('E-Mail-Versand ist nicht eingerichtet (MAIL_API_KEY, MAIL_FROM).');
+    return { sent: 0, failed: 0, skipped: true };
+  }
+  const { rows } = await db.query(`select u.id, u.email, u.display_name ${WAITING} order by u.id`);
+  let sent = 0;
+  let failed = 0;
+  for (const user of rows) {
+    const token = await issueUserToken(db, user.id, 'verify', 24 * 7);
+    const res = await mailer.sendMail({ to: user.email, ...verifyMail(config, user, token, { late: true }) });
+    if (res.ok) sent++;
+    else {
+      failed++;
+      log(`Konto ${user.id}: ${res.error}`);
+    }
+    if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
+  }
+  log(`Bestätigungslinks: ${sent} versandt${failed ? `, ${failed} fehlgeschlagen` : ''}.`);
+  return { sent, failed };
 }
